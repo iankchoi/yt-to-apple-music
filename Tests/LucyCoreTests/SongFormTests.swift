@@ -15,10 +15,12 @@ private struct FakeLookup: SongLookup {
     var gates: [String: Gate] = [:]
     var artists = ["SZA", "Clairo"]
     var searched = Box<[String]>([])
+    var isOnline = Box(true)
 
     func videoTitle(for link: URL) async throws -> String {
         let id = String(link.absoluteString.suffix(11))
         await gates[id]?.pass()
+        if !isOnline.value { throw LucyError.offline }
         return try titles[id]!.get()
     }
     func artistNames(matching text: String) async -> [String] {
@@ -55,16 +57,16 @@ private final class FakeAdder: SongAdding, @unchecked Sendable {
 private let linkA = "https://youtu.be/aaaaaaaaaaa", linkB = "https://youtu.be/bbbbbbbbbbb"
 
 @MainActor @Suite(.timeLimit(.minutes(1))) struct SongFormTests {
-    private func form(_ lookup: FakeLookup = FakeLookup(), _ adder: FakeAdder = FakeAdder()) -> SongForm {
-        SongForm(lookup: lookup, adder: adder, delay: .zero)
+    private func form(_ lookup: FakeLookup = FakeLookup(), _ adder: FakeAdder = FakeAdder(), fileExists: Bool = true) -> SongForm {
+        SongForm(lookup: lookup, adder: adder, delay: .zero, fileExists: { _ in fileExists })
     }
     private func paste(_ link: String, into form: SongForm) async {
         form.link = link
         form.linkChanged()
         await form.linkTask?.value
     }
-    private func filled(_ adder: FakeAdder) async -> SongForm {
-        let form = form(FakeLookup(titles: ["aaaaaaaaaaa": .success("SZA - Camp")]), adder)
+    private func filled(_ adder: FakeAdder, fileExists: Bool = true) async -> SongForm {
+        let form = form(FakeLookup(titles: ["aaaaaaaaaaa": .success("SZA - Camp")]), adder, fileExists: fileExists)
         await paste(linkA, into: form)
         form.album = "Unreleased"
         form.useCover(picture(100, 100))
@@ -350,5 +352,81 @@ private let linkA = "https://youtu.be/aaaaaaaaaaa", linkB = "https://youtu.be/bb
         #expect(form.song == "New")
         #expect(form.isFindingCover)
         #expect(form.cover == nil)
+    }
+
+    // MARK: Found in review
+
+    @Test func cantAddWhileTheTitleIsStillLoading() async {
+        let slow = Gate(), adder = FakeAdder()
+        let form = form(FakeLookup(titles: ["aaaaaaaaaaa": .success("SZA - Old"), "bbbbbbbbbbb": .success("Clairo - New")], gates: ["bbbbbbbbbbb": slow]), adder)
+        await paste(linkA, into: form)
+        form.album = "X"; form.useCover(picture(100, 100))
+        #expect(form.canAdd)
+        form.link = linkB; form.linkChanged()
+        #expect(!form.canAdd)
+        await form.add()
+        await slow.open()
+        await form.linkTask?.value
+        #expect(adder.made.value.isEmpty)
+        #expect(form.canAdd)
+    }
+
+    @Test func chosenArtistSurvivesALateTitle() async {
+        let slow = Gate()
+        let form = form(FakeLookup(titles: ["aaaaaaaaaaa": .success("No dash here"), "bbbbbbbbbbb": .success("SZA - Next")], gates: ["aaaaaaaaaaa": slow]))
+        form.link = linkA; form.linkChanged()
+        form.artist = "cla"; form.artistChanged()
+        form.chooseArtist("Clairo"); form.artistChanged()
+        await slow.open()
+        await form.linkTask?.value
+        #expect(form.artist == "Clairo")
+        await paste(linkB, into: form)
+        #expect(form.artist == "Clairo")
+        #expect(form.needsCheck)
+    }
+
+    @Test func unreadableSecondLinkDoesntKeepTheFirstSongsNames() async {
+        let form = form(FakeLookup(titles: ["aaaaaaaaaaa": .success("SZA - Old"), "bbbbbbbbbbb": .failure(.offline)]))
+        await paste(linkA, into: form)
+        form.artist = "Typed"; form.artistChanged()
+        await paste(linkB, into: form)
+        #expect(form.song == "")
+        #expect(form.artist == "Typed")
+    }
+
+    @Test func newLinkClearsAnOldFailure() async {
+        let adder = FakeAdder()
+        adder.fileErrors.change { $0 = [.videoUnavailable] }
+        let form = await filled(adder)
+        await form.add()
+        #expect(form.phase == .failed(.videoUnavailable))
+        await paste("", into: form)
+        #expect(form.phase == .editing)
+    }
+
+    @Test func titleCanBeReadAgainAfterBeingOffline() async {
+        var lookup = FakeLookup(titles: ["aaaaaaaaaaa": .failure(.offline)])
+        let online = Box(false)
+        lookup.isOnline = online
+        lookup.titles["aaaaaaaaaaa"] = .success("SZA - Camp")
+        let form = form(lookup)
+        await paste(linkA, into: form)
+        #expect(form.canReadAgain)
+        online.change { $0 = true }
+        form.linkChanged()
+        #expect(!form.canReadAgain)
+        await form.linkTask?.value
+        #expect(form.song == "Camp")
+        #expect(form.linkProblem == nil)
+    }
+
+    @Test func missingSavedFileIsMadeAgain() async {
+        let adder = FakeAdder()
+        adder.musicErrors.change { $0 = [.musicNotAllowed] }
+        let form = await filled(adder, fileExists: false)
+        await form.add()
+        await form.tryAgain()
+        #expect(form.phase == .added)
+        #expect(adder.made.value.count == 2)
     }
 }

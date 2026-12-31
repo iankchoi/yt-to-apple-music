@@ -21,7 +21,8 @@ final class FakeRunner: ToolRunning, @unchecked Sendable {
     }
 }
 
-let fakeTools = Tools(ytDlp: URL(filePath: "/t/yt-dlp"), deno: URL(filePath: "/t/deno"), ffmpeg: URL(filePath: "/t/ffmpeg"))
+let fakeTools = Tools(ytDlp: URL(filePath: "/t/yt-dlp"), deno: URL(filePath: "/t/deno"), ffmpeg: URL(filePath: "/t/ffmpeg"),
+                      includedYtDlp: URL(filePath: "/t/included"))
 
 /// A folder that is removed when the test finishes with it.
 final class TempFolder {
@@ -40,4 +41,15 @@ final class Box<Value>: @unchecked Sendable {
     init(_ value: Value) { stored = value }
     var value: Value { lock.withLock { stored } }
     func change(_ body: (inout Value) -> Void) { lock.withLock { body(&stored) } }
+}
+
+/// Settings kept in the temporary folder, not in the user's preferences, and removed afterwards.
+final class TestSettings: @unchecked Sendable {
+    private let name = FileManager.default.temporaryDirectory.appending(path: "lucy-test-\(UUID().uuidString)").path
+    let defaults: UserDefaults
+    init() { defaults = UserDefaults(suiteName: name)! }
+    deinit {
+        defaults.removePersistentDomain(forName: name)
+        try? FileManager.default.removeItem(atPath: name + ".plist")
+    }
 }

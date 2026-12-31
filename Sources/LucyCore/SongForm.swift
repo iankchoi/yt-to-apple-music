@@ -18,12 +18,15 @@ import Observation
     public private(set) var needsCheck = false
     public private(set) var isReadingTitle = false
     public private(set) var suggestions: [String] = []
+    /// The title couldn't be read because of the connection, so trying the same link again makes sense.
+    public private(set) var canReadAgain = false
     public var isFindingCover = false
     public var coverToCrop: CoverImage?
 
     private let lookup: SongLookup
     private let adder: SongAdding
     private let delay: Duration
+    private let fileExists: (URL) -> Bool
 
     @ObservationIgnored private(set) var linkTask: Task<Void, Never>?
     @ObservationIgnored private(set) var artistTask: Task<Void, Never>?
@@ -31,16 +34,20 @@ import Observation
     /// What Lucy filled in, to tell it apart from what the user typed.
     @ObservationIgnored private var filledSong = ""
     @ObservationIgnored private var filledArtist = ""
+    /// Picked from the suggestions, so there's nothing left to suggest.
+    @ObservationIgnored private var chosenArtist = ""
     @ObservationIgnored private var currentLink: URL?
     /// A finished file that Music hasn't taken yet, and what it was made from.
     @ObservationIgnored private var waiting: (file: URL, from: Request)?
 
     private struct Request: Equatable { var link: URL, details: SongDetails, cover: Data }
 
-    public init(lookup: SongLookup, adder: SongAdding, delay: Duration = .milliseconds(250)) {
+    public init(lookup: SongLookup, adder: SongAdding, delay: Duration = .milliseconds(250),
+                fileExists: @escaping (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }) {
         self.lookup = lookup
         self.adder = adder
         self.delay = delay
+        self.fileExists = fileExists
     }
 
     public var coverSearchText: String {
@@ -56,7 +63,10 @@ import Observation
         linkTask = nil
         currentLink = new
         linkProblem = nil
+        canReadAgain = false
         isReadingTitle = new != nil
+        // An old failure was about the old link.
+        if case .failed = phase { phase = .editing }
         if new != nil, phase == .added {
             phase = .editing
             cover = nil
@@ -77,10 +87,21 @@ import Observation
                 let guess = await TitleReader.read(title) { [lookup] in await lookup.artistNames(matching: $0) }
                 if !Task.isCancelled { fill(guess) }
             } catch {
-                if !Task.isCancelled { linkProblem = (error as? LucyError)?.message }
+                if !Task.isCancelled { titleFailed(error) }
             }
             if !Task.isCancelled { isReadingTitle = false }
         }
+    }
+
+    private func titleFailed(_ error: Error) {
+        linkProblem = (error as? LucyError)?.message
+        canReadAgain = error as? LucyError == .offline
+        currentLink = nil
+        // Names Lucy filled in belong to the link before this one.
+        if song == filledSong { song = "" }
+        if artist == filledArtist { artist = "" }
+        filledSong = ""
+        filledArtist = ""
     }
 
     private func fill(_ guess: TitleGuess) {
@@ -105,8 +126,9 @@ import Observation
     }
 
     public func artistChanged() {
-        guard artist != filledArtist else { return }
+        guard artist != filledArtist, artist != chosenArtist else { return }
         filledArtist = ""
+        chosenArtist = ""
         needsCheck = false
         artistTask?.cancel()
         let text = artist
@@ -123,7 +145,8 @@ import Observation
         artistTask?.cancel()
         suggestions = []
         needsCheck = false
-        filledArtist = name
+        filledArtist = ""
+        chosenArtist = name
         artist = name
     }
 
@@ -172,12 +195,14 @@ import Observation
     public var canAdd: Bool {
         switch phase {
         case .working, .added: false
-        case .editing, .failed: request != nil
+        // Until the title is read, the names may still belong to the link before this one.
+        case .editing, .failed: request != nil && !isReadingTitle
         }
     }
 
     public func add() async {
         guard canAdd, let request else { return }
+        if let file = waiting?.file, !fileExists(file) { waiting = nil }
         closeSuggestions()
         phase = .working(waiting?.from == request ? .addingToMusic : .downloading(0))
         let task = Task { await run(request) }
@@ -227,7 +252,8 @@ import Observation
         linkTask?.cancel()
         closeSuggestions()
         link = ""; song = ""; artist = ""; album = ""
-        filledSong = ""; filledArtist = ""
+        filledSong = ""; filledArtist = ""; chosenArtist = ""
+        canReadAgain = false
         currentLink = nil
         cover = nil
         coverToCrop = nil

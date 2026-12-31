@@ -20,6 +20,7 @@ public struct Downloader: @unchecked Sendable {
             // YouTube changes often, and a newer yt-dlp usually fixes it.
             await update(now: Date())
             try Task.checkCancellation()
+            try await repairIfBroken()
             return try await attempt(link, folder, progress)
         }
     }
@@ -32,6 +33,17 @@ public struct Downloader: @unchecked Sendable {
     private func update(now: Date) async {
         defaults.set(now, forKey: Self.lastUpdateKey)
         _ = try? await runner.run(tools.ytDlp, ["--ignore-config", "-U"], onLine: nil)
+    }
+
+    /// The copy that updates itself could be damaged, or too new for this Mac. The included one always works.
+    private func repairIfBroken() async throws {
+        guard let included = tools.includedYtDlp else { return }
+        do {
+            if try await runner.run(tools.ytDlp, ["--version"], onLine: nil).status == 0 { return }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {}
+        try? Tools.install(included, as: tools.ytDlp)
     }
 
     private func attempt(_ link: URL, _ folder: URL, _ progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
@@ -62,6 +74,8 @@ public struct Downloader: @unchecked Sendable {
 
     private static func reason(_ errors: String) -> LucyError {
         func mentions(_ phrases: [String]) -> Bool { phrases.contains { errors.localizedCaseInsensitiveContains($0) } }
+        // YouTube words its temporary limits like a missing video.
+        if mentions(["rate-limited", "try again later"]) { return .downloadFailed(errors) }
         if mentions(["Private video", "Video unavailable", "video is unavailable", "confirm your age", "removed",
                      "available in your country", "members-only"]) { return .videoUnavailable }
         if mentions(["Failed to resolve", "Unable to connect", "Network is unreachable"]) { return .offline }

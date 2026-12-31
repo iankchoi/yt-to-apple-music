@@ -115,6 +115,8 @@ private final class Run: @unchecked Sendable {
 /// Where the included programs are.
 public struct Tools: Sendable {
     public var ytDlp, deno, ffmpeg: URL
+    /// The downloader inside Lucy, in case the copy that updates itself breaks.
+    var includedYtDlp: URL?
 
     public static func installed() throws -> Tools {
         let inApp = Bundle.main.resourceURL?.appending(path: "tools")
@@ -133,15 +135,21 @@ public struct Tools: Sendable {
         // The note says which included version was last dealt with, so the slow check only follows a new Lucy.
         let isNew = (try? String(contentsOf: note, encoding: .utf8)) != version
         if !manager.isExecutableFile(atPath: copy.path) || (isNew && (versionOf(copy) ?? "") < version) {
-            try manager.createDirectory(at: support, withIntermediateDirectories: true)
-            let waiting = support.appending(path: "yt-dlp.copying")
-            try? manager.removeItem(at: waiting)
-            try manager.copyItem(at: source, to: waiting)
-            removexattr(waiting.path, "com.apple.quarantine", 0)
-            guard rename(waiting.path, copy.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+            try install(source, as: copy)
         }
         if isNew { try Data(version.utf8).write(to: note) }
-        return Tools(ytDlp: copy, deno: included.appending(path: "deno"), ffmpeg: included.appending(path: "ffmpeg"))
+        return Tools(ytDlp: copy, deno: included.appending(path: "deno"), ffmpeg: included.appending(path: "ffmpeg"), includedYtDlp: source)
+    }
+
+    static func install(_ source: URL, as copy: URL) throws {
+        let manager = FileManager.default
+        try manager.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let waiting = copy.appendingPathExtension("copying")
+        try? manager.removeItem(at: waiting)
+        try manager.copyItem(at: source, to: waiting)
+        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: waiting.path)
+        removexattr(waiting.path, "com.apple.quarantine", 0)
+        guard rename(waiting.path, copy.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 
     private static func versionOf(_ tool: URL) -> String? {

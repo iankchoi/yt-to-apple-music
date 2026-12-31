@@ -12,7 +12,8 @@ import SwiftUI
 
     struct Lookup: SongLookup {
         func videoTitle(for link: URL) async throws -> String {
-            link.absoluteString.contains("unsure") ? "Somebody New Song Idea" : "Sample Artist - Midnight Drive (Demo) (Unreleased)"
+            if link.absoluteString.contains("offline") { throw LucyError.offline }
+            return link.absoluteString.contains("unsure") ? "Somebody New Song Idea" : "Sample Artist - Midnight Drive (Demo) (Unreleased)"
         }
         func artistNames(matching text: String) async -> [String] {
             ["Sample Artist", "Sampha", "Sam Smith", "Sam Fender", "Samara Joy"].filter { $0.lowercased().hasPrefix(text.lowercased()) }
@@ -74,6 +75,8 @@ import SwiftUI
         await shoot("\(look)-empty")
         form.link = "hello"
         await shoot("\(look)-badlink")
+        form.link = "https://youtu.be/offline-aaa"
+        await shoot("\(look)-offline")
         await fill(form)
         await shoot("\(look)-filled")
         adder.isHeld = true

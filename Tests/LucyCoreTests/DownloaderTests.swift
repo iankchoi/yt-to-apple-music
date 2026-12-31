@@ -5,7 +5,8 @@ import Testing
 @Suite struct DownloaderTests {
     let link = URL(string: "https://www.youtube.com/watch?v=CeA92xqw-QI")!
     let temp = TempFolder()
-    let defaults = UserDefaults(suiteName: "lucy-test-\(UUID().uuidString)")!
+    private let settings = TestSettings()
+    private var defaults: UserDefaults { settings.defaults }
 
     private var good: ToolResult {
         let file = temp.url.appending(path: "audio.webm")
@@ -48,12 +49,13 @@ import Testing
     @Test func otherFailuresUpdateThenTryOnceMore() async throws {
         let good = good
         let runner = FakeRunner { [bad] call, index in
-            index == 0 ? bad("Requested format is not available") : index == 1 ? ToolResult(status: 0, output: "", errors: "") : good
+            index == 0 ? bad("Requested format is not available") : index < 3 ? ToolResult(status: 0, output: "", errors: "") : good
         }
         _ = try await downloader(runner).download(link, into: temp.url) { _ in }
-        #expect(runner.calls.count == 3)
+        #expect(runner.calls.count == 4)
         #expect(runner.calls[1].arguments == ["--ignore-config", "-U"])
-        #expect(runner.calls[2] == runner.calls[0])
+        #expect(runner.calls[2].arguments == ["--version"])
+        #expect(runner.calls[3] == runner.calls[0])
     }
 
     @Test func secondFailureIsReported() async {
@@ -61,7 +63,44 @@ import Testing
         await #expect { try await downloader(runner).download(link, into: temp.url) { _ in } } throws: {
             if case LucyError.downloadFailed(let why) = $0 { why.contains("403") } else { false }
         }
-        #expect(runner.calls.count == 3)
+        #expect(runner.calls.count == 4)
+    }
+
+    @Test func brokenDownloaderIsReplacedByTheIncludedOne() async throws {
+        let copy = temp.url.appending(path: "copy"), included = temp.url.appending(path: "included")
+        try Data("broken".utf8).write(to: copy)
+        try Data("works".utf8).write(to: included)
+        var tools = fakeTools
+        tools.ytDlp = copy
+        tools.includedYtDlp = included
+        let good = good
+        let runner = FakeRunner { _, _ in
+            guard try String(contentsOf: copy, encoding: .utf8) == "works" else { throw CocoaError(.executableNotLoadable) }
+            return good
+        }
+        _ = try await Downloader(tools: tools, runner: runner, defaults: defaults).download(link, into: temp.url) { _ in }
+        #expect(FileManager.default.isExecutableFile(atPath: copy.path))
+    }
+
+    @Test func workingDownloaderIsNotReplaced() async throws {
+        let copy = temp.url.appending(path: "copy"), included = temp.url.appending(path: "included")
+        try Data("newer".utf8).write(to: copy)
+        try Data("older".utf8).write(to: included)
+        var tools = fakeTools
+        tools.ytDlp = copy
+        tools.includedYtDlp = included
+        let runner = FakeRunner { [bad] call, _ in
+            call.arguments == ["--version"] ? ToolResult(status: 0, output: "2027.01.01", errors: "") : bad("HTTP Error 403")
+        }
+        _ = try? await Downloader(tools: tools, runner: runner, defaults: defaults).download(link, into: temp.url) { _ in }
+        #expect(try String(contentsOf: copy, encoding: .utf8) == "newer")
+    }
+
+    @Test func temporaryLimitIsNotAPrivateVideo() async {
+        let runner = FakeRunner { [bad] _, _ in bad("Video unavailable. This content isn't available, try again later. The current session has been rate-limited by YouTube") }
+        await #expect { try await downloader(runner).download(link, into: temp.url) { _ in } } throws: {
+            if case LucyError.downloadFailed = $0 { true } else { false }
+        }
     }
 
     @Test func missingFileIsAFailure() async {

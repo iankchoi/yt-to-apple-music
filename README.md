@@ -39,8 +39,8 @@ Only do this for a copy of Lucy you downloaded from this page. Apple hasn't chec
 ## Add a song
 
 1. Copy a YouTube link and paste it into Lucy.
-2. Check the song and artist, then type an album.
-3. Pick a cover. Move your pointer over a picture in the search and click **Use as cover**, or click **Cancel** and then **Choose File** to use your own.
+2. A cover search opens by itself. Move your pointer over a picture you like and click **Use as cover**. To use your own picture, click **Cancel**, then **Choose File**.
+3. Check the song and artist, then type an album.
 4. Click **Add to Apple Music**.
 
 The first time, your Mac asks if Lucy can control Music. Click **Allow**. Lucy needs this to add songs to your library.
@@ -62,6 +62,8 @@ Lucy also keeps each finished song in your **Music** folder, inside **Lucy**.
 ## Remove Lucy
 
 Drag Lucy from Applications to the Trash. Keep the **Lucy** folder inside your **Music** folder, because Apple Music may be playing songs from it.
+
+Lucy also leaves a small downloader behind. To remove it, open Finder, click **Go > Go to Folder** at the top of the screen, paste `~/Library/Application Support/Lucy`, press Return, and drag that folder to the Trash.
 
 ## Please use it responsibly
 

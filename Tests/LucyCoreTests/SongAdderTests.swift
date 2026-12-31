@@ -12,6 +12,7 @@ struct FakeMusic: MusicAdding {
     let link = URL(string: "https://www.youtube.com/watch?v=CeA92xqw-QI")!
     let details = SongDetails(song: "Camp", artist: "SZA", album: "Unreleased")
     let music = FakeMusic()
+    private let settings = TestSettings()
     var saved: URL { temp.url.appending(path: "Lucy") }
     var work: URL { temp.url.appending(path: "work") }
 
@@ -31,7 +32,7 @@ struct FakeMusic: MusicAdding {
         }
     }
     private func adder(_ runner: FakeRunner) -> SongAdder {
-        SongAdder(downloader: Downloader(tools: fakeTools, runner: runner, defaults: UserDefaults(suiteName: "lucy-test-\(UUID().uuidString)")!),
+        SongAdder(downloader: Downloader(tools: fakeTools, runner: runner, defaults: settings.defaults),
                   converter: Converter(tools: fakeTools, runner: runner), files: SongFiles(folder: saved), music: music, workFolder: work)
     }
     private func leftovers() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: work.path)) ?? [] }
@@ -82,7 +83,7 @@ struct FakeMusic: MusicAdding {
         let link = try #require(YouTubeLink.normalize(ProcessInfo.processInfo.environment["LUCY_REAL_LINK"]!))
         let included = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../build/tools").standardizedFileURL
         let tools = try Tools.prepare(included: included, support: temp.url.appending(path: "support")), runner = ToolRunner()
-        let adder = SongAdder(downloader: Downloader(tools: tools, runner: runner, defaults: UserDefaults(suiteName: "lucy-test-real")!),
+        let adder = SongAdder(downloader: Downloader(tools: tools, runner: runner, defaults: settings.defaults),
                               converter: Converter(tools: tools, runner: runner), files: SongFiles(folder: saved), music: music, workFolder: work)
         let title = try await WebLookup().videoTitle(for: link)
         let guess = await TitleReader.read(title) { await WebLookup().artistNames(matching: $0) }

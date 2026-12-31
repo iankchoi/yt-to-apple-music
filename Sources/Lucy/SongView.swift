@@ -36,7 +36,10 @@ struct SongView: View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 linkField
-                note(form.linkProblem)
+                HStack {
+                    note(form.linkProblem)
+                    if form.canReadAgain { Button("Try Again") { form.linkChanged() } }
+                }
                 fields.zIndex(1)
                 note(form.needsCheck ? "Check the song and artist" : nil)
             }
