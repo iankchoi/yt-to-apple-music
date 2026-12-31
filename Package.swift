@@ -7,7 +7,7 @@ let package = Package(
     targets: [
         .target(name: "LucyCore"),
         .executableTarget(name: "Lucy", dependencies: ["LucyCore"]),
-        .testTarget(name: "LucyCoreTests", dependencies: ["LucyCore"]),
+        .testTarget(name: "LucyCoreTests", dependencies: ["LucyCore"], exclude: ["Fixtures"]),
     ],
     swiftLanguageModes: [.v5]
 )
