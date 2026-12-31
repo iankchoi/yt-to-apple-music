@@ -31,13 +31,14 @@ private final class FakeAdder: SongAdding, @unchecked Sendable {
     let made = Box<[SongDetails]>([]), sent = Box<[URL]>([])
     let fileErrors = Box<[LucyError]>([]), musicErrors = Box<[LucyError]>([])
     let gate: Gate?
-    init(gate: Gate? = nil) { self.gate = gate }
+    let neverEnds: Bool
+    init(gate: Gate? = nil, neverEnds: Bool = false) { self.gate = gate; self.neverEnds = neverEnds }
 
     func makeFile(link: URL, details: SongDetails, cover: Data, stage: @escaping @Sendable (AddStage) -> Void) async throws -> URL {
         made.change { $0.append(details) }
         stage(.downloading(0.5))
         await gate?.pass()
-        try Task.checkCancellation()
+        while neverEnds { try await Task.sleep(for: .milliseconds(1)) }
         var error: LucyError?
         fileErrors.change { if !$0.isEmpty { error = $0.removeFirst() } }
         if let error { throw error }
@@ -316,17 +317,14 @@ private let linkA = "https://youtu.be/aaaaaaaaaaa", linkB = "https://youtu.be/bb
     }
 
     @Test func stoppingGoesBackToEditing() async {
-        let gate = Gate(), adder = FakeAdder(gate: gate)
+        let adder = FakeAdder(neverEnds: true)
         let form = await filled(adder)
         async let adding: Void = form.add()
         await until { form.phase == .working(.downloading(0.5)) }
-        async let stopping: Void = form.stop()
-        await Task.yield()
-        await gate.open()
-        await stopping
-        await adding
+        await form.stop()
         #expect(form.phase == .editing)
         #expect(form.song == "Camp")
+        await adding
         #expect(adder.sent.value.isEmpty)
     }
 
