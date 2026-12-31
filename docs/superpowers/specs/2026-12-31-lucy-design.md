@@ -106,7 +106,7 @@ The original plan kept the Python code behind the scenes. That changed when shar
 
 - Published on the existing GitHub repo as a disk image: open it and drag Lucy to Applications.
 - Free option: not verified by Apple, so each person approves it once in System Settings. Paid verification can be added later without rebuilding the app.
-- The README leads with download steps and pictures. Draft: `docs/readme-draft.md`. It replaces the current README when the first download is live.
+- The README leads with download steps and pictures.
 - Before the first release, install the downloaded file on a Mac as a new user would, and match the README to the exact words macOS shows.
 - Nothing is published until Ian says so. A public page means publicly sharing a YouTube downloader, which carries legal and YouTube terms risks.
 
