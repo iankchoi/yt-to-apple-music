@@ -75,4 +75,23 @@ struct FakeMusic: MusicAdding {
         #expect(music.added.value == [file])
         #expect(runner.calls.isEmpty)
     }
+
+    /// Really downloads and converts, but never touches Apple Music. Run with LUCY_REAL_LINK=<YouTube link>.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LUCY_REAL_LINK"] != nil))
+    func realDownload() async throws {
+        let link = try #require(YouTubeLink.normalize(ProcessInfo.processInfo.environment["LUCY_REAL_LINK"]!))
+        let included = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../build/tools").standardizedFileURL
+        let tools = try Tools.prepare(included: included, support: temp.url.appending(path: "support")), runner = ToolRunner()
+        let adder = SongAdder(downloader: Downloader(tools: tools, runner: runner, defaults: UserDefaults(suiteName: "lucy-test-real")!),
+                              converter: Converter(tools: tools, runner: runner), files: SongFiles(folder: saved), music: music, workFolder: work)
+        let title = try await WebLookup().videoTitle(for: link)
+        let guess = await TitleReader.read(title) { await WebLookup().artistNames(matching: $0) }
+        let stages = Box<[AddStage]>([])
+        let file = try await adder.makeFile(link: link, details: SongDetails(song: guess.song, artist: guess.artist, album: "Test"),
+                                            cover: picture(300, 300, as: .jpeg)) { stage in stages.change { $0.append(stage) } }
+        let size = try #require(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        print("REAL:", title, "->", guess, file.lastPathComponent, size, "bytes,", stages.value.count, "progress reports")
+        #expect(size > 100_000)
+        #expect(leftovers().isEmpty)
+    }
 }
