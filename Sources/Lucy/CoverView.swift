@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct CoverView: View {
     let form: SongForm
     let artwork: NSImage?
+    let size: CGFloat
     @State private var isChoosingFile = false
     @State private var isDropTarget = false
 
@@ -14,7 +15,7 @@ struct CoverView: View {
     var body: some View {
         VStack(spacing: 18) {
             picture
-                .frame(width: 340, height: 340)
+                .frame(width: size, height: size)
                 .clipShape(shape)
                 .overlay { if isDropTarget { shape.strokeBorder(.pink, lineWidth: 3) } }
                 .shadow(color: .black.opacity(artwork == nil ? 0 : 0.28), radius: 17, y: 8)
@@ -48,7 +49,7 @@ struct CoverView: View {
         } else {
             ZStack {
                 Rectangle().fill(.quaternary)
-                Image(systemName: "music.note").font(.system(size: 96, weight: .light)).foregroundStyle(.tertiary)
+                Image(systemName: "music.note").font(.system(size: size * 0.28, weight: .light)).foregroundStyle(.tertiary)
             }
         }
     }
@@ -78,6 +79,7 @@ struct CoverView: View {
 /// One sheet for searching and cropping, so going back from a crop returns to the same search.
 struct CoverSheet: View {
     @Bindable var form: SongForm
+    let window: CGSize
 
     var body: some View {
         ZStack {
@@ -90,6 +92,7 @@ struct CoverSheet: View {
                 CropSheet(image: image, onDone: form.finishCrop, onCancel: form.cancelCrop)
             }
         }
-        .frame(width: 720, height: 500)
+        // A bigger window gives the search more room too.
+        .frame(width: max(680, window.width - 180), height: max(460, window.height - 60))
     }
 }

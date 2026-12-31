@@ -20,15 +20,15 @@ You don't need an account, and there's nothing else to install.
 
 **Your Mac will block Lucy the first time. This is expected.** Apple charges developers a yearly fee to have their apps checked, and Lucy is a free project that hasn't paid for that. You only need to do this once for each version of Lucy you download.
 
-1. Open **Lucy** from your Applications folder. A message says it wasn't opened. Click **Done**, not **Move to Trash**.
+1. Open **Lucy** from your Applications folder. A message says **“Lucy” Not Opened**. Click **Done**, not the blue **Move to Trash** button.
 
-   <!-- picture: docs/images/blocked.png -->
+   <img src="docs/images/blocked.png" width="260" alt="The message “Lucy” Not Opened, with the Done button marked">
 
 2. Click the Apple menu, then **System Settings**.
 3. Click **Privacy & Security** in the sidebar, then scroll down to **Security**.
-4. Next to the message about Lucy, click **Open Anyway**.
+4. Next to **“Lucy” was blocked to protect your Mac**, click **Open Anyway**.
 
-   <!-- picture: docs/images/open-anyway.png -->
+   <img src="docs/images/open-anyway.png" width="480" alt="The Security section, with the Open Anyway button marked">
 
 5. Click **Open Anyway** again, then use Touch ID or enter your Mac password.
 

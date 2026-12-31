@@ -50,6 +50,8 @@ import SwiftUI
             print("in front:", NSApp.isActive)
             setlinebuf(stdout)
             if let engine = ProcessInfo.processInfo.environment["LUCY_SEARCH"].flatMap(ImageSearch.init) { await search(form, engine); exit(0) }
+            if ProcessInfo.processInfo.environment["LUCY_SIZES"] != nil { await sizes(form); exit(0) }
+            window?.setContentSize(WindowLayout.usual)
             if ProcessInfo.processInfo.environment["LUCY_KEYS"] == nil { for look in [NSAppearance.Name.darkAqua, .aqua] {
                 NSApp.appearance = NSAppearance(named: look)
                 await pictures(form, look == .aqua ? "light" : "dark")
@@ -68,6 +70,20 @@ import SwiftUI
         form.isFindingCover = false
         form.album = "Unreleased"
         form.useCover(cover(600, 600))
+    }
+
+    private static func sizes(_ form: SongForm) async {
+        await fill(form)
+        adder.error = .musicNotAllowed
+        await form.add()
+        for (name, size) in [("tiny", CGSize(width: 300, height: 200)), ("wide", CGSize(width: 1500, height: 560)),
+                             ("tall", CGSize(width: 800, height: 900)), ("big", CGSize(width: 1500, height: 900))] {
+            window?.setContentSize(size)
+            await shoot("size-\(name)")
+            print(name, window?.contentLayoutRect.size as Any)
+        }
+        form.useCover(cover(900, 500))
+        await shoot("size-crop")
     }
 
     private static func pictures(_ form: SongForm, _ look: String) async {

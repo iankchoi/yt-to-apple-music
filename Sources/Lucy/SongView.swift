@@ -6,16 +6,22 @@ struct SongView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @FocusState private var focus: Field?
     @State private var artwork: NSImage?
+    @State private var windowSize = WindowLayout.usual
 
     enum Field { case link, song, artist, album }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 44) {
-            CoverView(form: form, artwork: artwork)
-            details.frame(width: 380)
+        GeometryReader { window in
+            let layout = WindowLayout(window: window.size)
+            HStack(alignment: .top, spacing: WindowLayout.margin) {
+                CoverView(form: form, artwork: artwork, size: layout.cover)
+                details.frame(width: layout.details)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onChange(of: window.size, initial: true) { windowSize = window.size }
         }
-        .padding(44)
-        .frame(width: 900, height: 560)
+        .frame(minWidth: WindowLayout.smallest.width, maxWidth: .infinity,
+               minHeight: WindowLayout.smallest.height, maxHeight: .infinity)
         .background { tint }
         .toolbarBackground(.hidden, for: .windowToolbar)
         .onChange(of: form.cover) { artwork = form.cover.flatMap(NSImage.init(data:)) }
@@ -27,7 +33,7 @@ struct SongView: View {
         .sheet(isPresented: Binding(
             get: { form.isFindingCover || form.coverToCrop != nil },
             set: { if !$0 { form.coverToCrop = nil; form.isFindingCover = false } }
-        )) { CoverSheet(form: form) }
+        )) { CoverSheet(form: form, window: windowSize) }
     }
 
     // MARK: Details

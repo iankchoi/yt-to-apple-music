@@ -19,7 +19,8 @@ struct LucyApp: App {
         Window("Lucy", id: "main") {
             SongView(form: delegate.form)
         }
-        .windowResizability(.contentSize)
+        .defaultSize(WindowLayout.usual)
+        .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .help) {
                 Button("Acknowledgements") {

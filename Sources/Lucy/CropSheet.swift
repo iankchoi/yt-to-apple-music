@@ -8,6 +8,7 @@ struct CropSheet: View {
     let onCancel: () -> Void
     @State private var crop: CropSquare
     @State private var dragStart: CGPoint?
+    @State private var area = CGSize(width: 680, height: 390)
 
     init(image: CoverImage, onDone: @escaping (CGRect) -> Void, onCancel: @escaping () -> Void) {
         self.image = image
@@ -16,7 +17,6 @@ struct CropSheet: View {
         _crop = State(initialValue: CropSquare(rect: image.centeredSquare, bounds: image.pixelSize))
     }
 
-    private let area = CGSize(width: 680, height: 390)
     /// Screen points per picture pixel.
     private var scale: CGFloat { min(area.width / image.pixelSize.width, area.height / image.pixelSize.height) }
     private var shown: CGSize { CGSize(width: image.pixelSize.width * scale, height: image.pixelSize.height * scale) }
@@ -24,7 +24,11 @@ struct CropSheet: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            picture.frame(width: area.width, height: area.height)
+            GeometryReader { room in
+                picture
+                    .frame(width: room.size.width, height: room.size.height)
+                    .onChange(of: room.size, initial: true) { area = room.size }
+            }
             HStack(spacing: 12) {
                 Slider(value: Binding(get: { crop.rect.width }, set: { crop.resize(to: $0) }), in: crop.smallest...crop.largest) { Text("Size") }
                     .frame(width: 240)
