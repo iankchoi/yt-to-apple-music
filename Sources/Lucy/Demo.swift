@@ -8,6 +8,7 @@ import SwiftUI
     static let folder = ProcessInfo.processInfo.environment["LUCY_DEMO"].map { URL(filePath: $0) }
     static let form: SongForm? = folder.map { _ in SongForm(lookup: Lookup(), adder: adder, delay: .zero) }
     static let adder = Adder()
+    static var picker: CoverPicker?
 
     struct Lookup: SongLookup {
         func videoTitle(for link: URL) async throws -> String {
@@ -47,6 +48,7 @@ import SwiftUI
             try? await Task.sleep(for: .seconds(1))
             print("in front:", NSApp.isActive)
             setlinebuf(stdout)
+            if let engine = ProcessInfo.processInfo.environment["LUCY_SEARCH"].flatMap(ImageSearch.init) { await search(form, engine); exit(0) }
             if ProcessInfo.processInfo.environment["LUCY_KEYS"] == nil { for look in [NSAppearance.Name.darkAqua, .aqua] {
                 NSApp.appearance = NSAppearance(named: look)
                 await pictures(form, look == .aqua ? "light" : "dark")
@@ -95,6 +97,30 @@ import SwiftUI
         await shoot("\(look)-crop")
         form.cancelCrop()
         try? await Task.sleep(for: .milliseconds(600))
+    }
+
+    /// Picks the first picture from a real search.
+    private static func search(_ form: SongForm, _ engine: ImageSearch) async {
+        UserDefaults.standard.set(engine.rawValue, forKey: "imageSearch")
+        form.artist = "SZA"; form.song = "Ctrl"
+        for script in ["window.lucyUseFirst()", "document.images.length && (() => { const i = [...document.images].find(i => i.clientWidth >= 90 && i.clientHeight >= 90 && i.getBoundingClientRect().top > 0 && i.getBoundingClientRect().bottom < innerHeight); const r = i.getBoundingClientRect(); i.dispatchEvent(new DragEvent('dragstart', {bubbles: true, clientX: r.left + 40, clientY: r.top + 40})); window.lucyUseDragged(); return 'drag' })()"] {
+            form.isFindingCover = true
+            try? await Task.sleep(for: .seconds(5))
+            await shoot("search-\(engine.rawValue)")
+            guard let picker else { return print("no picker") }
+            if picker.isAskingForPerson { return print("asked for a person") }
+            let found = try? await picker.web.evaluateJavaScript(script, in: nil, contentWorld: .defaultClient)
+            let started = Date()
+            while form.isFindingCover, form.coverToCrop == nil, form.coverProblem == nil, Date().timeIntervalSince(started) < 15 {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            let size = form.coverToCrop?.pixelSize ?? form.cover.flatMap { try? CoverImage(data: $0) }?.pixelSize
+            print(engine.rawValue, "found:", found ?? "nil", "got:", size as Any, "needs crop:", form.coverToCrop != nil, "problem:", form.coverProblem ?? "none",
+                  "in", String(format: "%.1f s", Date().timeIntervalSince(started)))
+            if form.coverToCrop != nil { form.finishCrop(form.coverToCrop!.centeredSquare) }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        UserDefaults.standard.removeObject(forKey: "imageSearch")
     }
 
     // MARK: Keys
