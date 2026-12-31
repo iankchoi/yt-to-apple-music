@@ -45,6 +45,11 @@ struct LucyApp: App {
         Task { await InstalledAdder.shared.updateIfDue() }
     }
 
+    /// Without this, Lucy refuses to quit while the cover panel is open.
+    func applicationDidUpdate(_ notification: Notification) {
+        for window in NSApp.windows { window.attachedSheet?.preventsApplicationTerminationWhenModal = false }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

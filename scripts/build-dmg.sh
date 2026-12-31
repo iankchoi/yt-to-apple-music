@@ -10,6 +10,9 @@ WORK="$(mktemp -d /tmp/lucy-dmg.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir "$WORK/Lucy"
 scripts/build-app.sh "$WORK/Lucy"
+# Keep the copy in build the same as the one in the disk image.
+rm -rf build/Lucy.app
+ditto "$WORK/Lucy/Lucy.app" build/Lucy.app
 codesign --verify --deep --strict "$WORK/Lucy/Lucy.app"
 ln -s /Applications "$WORK/Lucy/Applications"
 
