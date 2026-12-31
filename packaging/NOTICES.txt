@@ -1,0 +1,36 @@
+Lucy includes these programs. They run separately from Lucy and belong to their authors.
+Full licence texts are in the "licenses" folder next to this file.
+
+yt-dlp 2026.12.12
+Downloads the audio.
+yt-dlp's own code is in the public domain (Unlicense). The ready-made program that Lucy
+includes also contains other people's code, so as a whole it is covered by the GNU GPL
+version 3 or later.
+https://github.com/yt-dlp/yt-dlp
+Source code: https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12
+
+deno 2.9.10
+Helps yt-dlp read YouTube pages. MIT licence.
+https://github.com/denoland/deno
+Source code: https://github.com/denoland/deno/releases/tag/v2.9.10
+
+FFmpeg 8.0
+Converts the audio to mp3. GNU LGPL version 2.1 or later.
+https://ffmpeg.org
+Source code: https://ffmpeg.org/releases/ffmpeg-8.0.tar.xz
+Built from unchanged source with these options:
+  --disable-everything --disable-autodetect --disable-doc --disable-network
+  --disable-ffplay --disable-ffprobe --enable-libmp3lame --enable-protocol=file,pipe
+  --enable-demuxer=matroska,mov,mp3,aac,ogg,image2,mjpeg
+  --enable-decoder=opus,vorbis,aac,mp3,mjpeg
+  --enable-parser=opus,vorbis,aac,mpegaudio,mjpeg
+  --enable-encoder=libmp3lame --enable-muxer=mp3 --enable-filter=aresample,aformat,anull
+
+LAME 3.100
+The mp3 encoder inside FFmpeg. GNU LGPL version 2 or later.
+https://lame.sourceforge.io
+Source code: https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+Change made: the line "lame_init_old" was removed from include/libmp3lame.sym so it builds on a Mac.
+
+The script that builds both is scripts/build-tools.sh in Lucy's source code:
+https://github.com/iankchoi/yt-to-apple-music

@@ -1,0 +1,237 @@
+// THROWAWAY SPIKE: can you pick a cover from an in-app image search?
+import SwiftUI
+import WebKit
+import UniformTypeIdentifiers
+
+let selfTest = ProcessInfo.processInfo.environment["SELFTEST"]
+let outDir = ProcessInfo.processInfo.environment["OUTDIR"] ?? NSTemporaryDirectory()
+
+let pickerJS = """
+(() => {
+  if (window.__picker) return; window.__picker = true;
+  const cands = img => {
+    const out = [];
+    const a = img.closest('a.iusc');
+    if (a) { try { out.push(JSON.parse(a.getAttribute('m')).murl); } catch (e) {} }
+    const src = img.currentSrc || img.src;
+    try { const u = new URL(src).searchParams.get('u'); if (u && u.startsWith('http')) out.push(u); } catch (e) {}
+    out.push(src);
+    return out.filter(Boolean);
+  };
+  const post = (kind, img) => webkit.messageHandlers.picker.postMessage({kind, urls: cands(img), page: location.href});
+  window.__pick = img => post('pick', img);
+  const b = document.createElement('div');
+  b.textContent = 'Use as cover';
+  b.style.cssText = 'position:fixed;z-index:2147483647;display:none;background:#fa2d48;color:#fff;font:600 12px -apple-system;padding:6px 10px;border-radius:14px;cursor:pointer;box-shadow:0 2px 8px #0006';
+  document.documentElement.appendChild(b);
+  let cur = null;
+  const imgAt = (x, y) => document.elementsFromPoint(x, y).find(e => e.tagName === 'IMG' && e.clientWidth >= 90 && e.clientHeight >= 90);
+  document.addEventListener('mousemove', e => {
+    if (e.target === b) return;
+    cur = imgAt(e.clientX, e.clientY);
+    if (!cur) { b.style.display = 'none'; return; }
+    const r = cur.getBoundingClientRect();
+    b.style.left = (Math.max(r.left, 0) + 8) + 'px'; b.style.top = (Math.max(r.top, 0) + 8) + 'px'; b.style.display = 'block';
+  }, true);
+  document.addEventListener('scroll', () => b.style.display = 'none', true);
+  for (const t of ['mousedown', 'mouseup', 'click']) b.addEventListener(t, e => {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (t === 'click' && cur) post('pick', cur);
+  }, true);
+  document.addEventListener('dragstart', e => { const i = imgAt(e.clientX, e.clientY); if (i) post('drag', i); }, true);
+  document.addEventListener('dragend', () => webkit.messageHandlers.picker.postMessage({kind: 'dragend', urls: [], page: ''}), true);
+})();
+"""
+
+final class Model: NSObject, ObservableObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+    @Published var song = ""
+    @Published var artist = ""
+    @Published var link = ""
+    @Published var linkNote = "Paste a YouTube link to fill in the song and artist."
+    @Published var suggestions: [String] = []
+    var chosen = ""
+    var linkTask: Task<Void, Never>?
+    var artistTask: Task<Void, Never>?
+
+    @MainActor func linkChanged() {
+        linkTask?.cancel()
+        let l = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hosts = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"]
+        guard !l.isEmpty else { return }
+        guard let h = URL(string: l)?.host, hosts.contains(h) else { linkNote = "That isn’t a YouTube link."; return }
+        linkNote = "Reading title…"
+        linkTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(200))
+            if Task.isCancelled { return }
+            guard let t = await videoTitle(l) else { if !Task.isCancelled { linkNote = "Couldn’t read that video’s title." }; return }
+            let g = await parse(t)
+            if Task.isCancelled { return }
+            chosen = g.artist; song = g.song; artist = g.artist; suggestions = []
+            linkNote = (g.sure ? "" : "Please check these. ") + "Video title: \(t)"
+            search()
+        }
+    }
+    @MainActor func artistChanged() {
+        artistTask?.cancel()
+        guard artist != chosen, artist.count > 1 else { suggestions = []; return }
+        let q = artist
+        artistTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            if Task.isCancelled { return }
+            let s = await artists(q)
+            if !Task.isCancelled { suggestions = Array(s.prefix(5)) }
+        }
+    }
+    @MainActor func choose(_ a: String) { artistTask?.cancel(); chosen = a; artist = a; suggestions = []; search() }
+    @Published var engine = "Google"
+    @Published var cover: NSImage?
+    @Published var status = "Hover an image and click “Use as cover”, or drag it here."
+    var dragged: (urls: [String], page: String)?
+    let web: WKWebView
+
+    override init() {
+        let c = WKWebViewConfiguration()
+        c.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
+        c.websiteDataStore = .nonPersistent()
+        c.userContentController.addUserScript(WKUserScript(source: pickerJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        web = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 700), configuration: c)
+        super.init()
+        c.userContentController.add(self, name: "picker")
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.allowsBackForwardNavigationGestures = true
+        if let e = selfTest { engine = e }
+        search()
+    }
+
+    func search() {
+        let words = [artist, song].filter { !$0.isEmpty }
+        let q = words.isEmpty ? "album cover art" : words.joined(separator: " ") + " cover art"
+        let base = ["Google": "https://www.google.com/search?udm=2", "Bing": "https://www.bing.com/images/search?form=HDRSC2", "DuckDuckGo": "https://duckduckgo.com/?iax=images&ia=images"][engine]!
+        var u = URLComponents(string: base)!
+        u.queryItems!.append(URLQueryItem(name: "q", value: q))
+        web.load(URLRequest(url: u.url!))
+    }
+
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        guard let d = m.body as? [String: Any], let kind = d["kind"] as? String, let urls = d["urls"] as? [String] else { return }
+        let page = d["page"] as? String ?? ""
+        switch kind {
+        case "drag": dragged = (urls, page)
+        case "dragend": DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.dragged = nil }
+        default: Task { await use(urls, page) }
+        }
+    }
+
+    // Links that open a new window load in place instead.
+    func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        w.load(a.request); return nil
+    }
+
+    @MainActor func use(_ urls: [String], _ page: String) async {
+        status = "Getting image…"
+        for (i, s) in urls.enumerated() {
+            guard let u = URL(string: s) else { continue }
+            var data: Data?
+            if u.scheme == "data" { data = try? Data(contentsOf: u) }
+            else if u.scheme == "https" || u.scheme == "http" {
+                var r = URLRequest(url: u, timeoutInterval: 8)
+                r.setValue(page, forHTTPHeaderField: "Referer")
+                data = try? await URLSession.shared.data(for: r).0
+            }
+            if let data, let rep = NSBitmapImageRep(data: data), let img = NSImage(data: data) {
+                cover = img
+                status = "\(rep.pixelsWide) × \(rep.pixelsHigh) pixels" + (i > 0 ? " (original blocked, used preview)" : "")
+                if selfTest != nil { print("PICK OK option \(i + 1)/\(urls.count):", status, u.scheme ?? "", u.host ?? "") }
+                return
+            }
+            if selfTest != nil { print("candidate \(i + 1) failed:", s.prefix(120)) }
+        }
+        status = "Couldn’t get that image. Try another."
+        if selfTest != nil { print("PICK FAILED") }
+    }
+
+    func drop(_ ps: [NSItemProvider]) -> Bool {
+        if let d = dragged { dragged = nil; Task { await use(d.urls, d.page) }; return true }
+        guard let p = ps.first else { return false }
+        _ = p.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
+            guard let data, let u = URL(dataRepresentation: data, relativeTo: nil), let img = NSImage(contentsOf: u) else { return }
+            DispatchQueue.main.async { self.cover = img; self.status = "From file: \(u.lastPathComponent)" }
+        }
+        return true
+    }
+
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
+        guard selfTest != nil else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            print("page:", w.url?.host ?? "", w.url?.path ?? "", "|", w.title ?? "")
+            let n = try? await w.evaluateJavaScript("(()=>{const l=[...document.images].filter(i=>i.clientWidth>=90&&i.clientHeight>=90);if(l[0])window.__pick(l[0]);return l.length})()")
+            print("pickable images:", n ?? "nil")
+            try? await Task.sleep(for: .seconds(10))
+            if let s = try? await w.takeSnapshot(configuration: nil), let t = s.tiffRepresentation, let r = NSBitmapImageRep(data: t) {
+                try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(outDir)/\(self.engine).png"))
+            }
+            exit(0)
+        }
+    }
+}
+
+struct Web: NSViewRepresentable {
+    let v: WKWebView
+    func makeNSView(context: Context) -> WKWebView { v }
+    func updateNSView(_ v: WKWebView, context: Context) {}
+}
+
+struct Main: View {
+    @StateObject var m = Model()
+    @State var over = false
+    var body: some View {
+        HSplitView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Cover test (throwaway)").font(.headline)
+                TextField("YouTube link", text: $m.link).onChange(of: m.link) { m.linkChanged() }
+                Text(m.linkNote).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                TextField("Song", text: $m.song).onSubmit(m.search)
+                TextField("Artist", text: $m.artist).onSubmit(m.search).onChange(of: m.artist) { m.artistChanged() }
+                if !m.suggestions.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(m.suggestions, id: \.self) { a in Button(a) { m.choose(a) }.buttonStyle(.plain) }
+                    }.padding(8).frame(maxWidth: .infinity, alignment: .leading).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                }
+                Picker("Search with", selection: $m.engine) { ForEach(["Google", "Bing", "DuckDuckGo"], id: \.self) { Text($0) } }
+                    .onChange(of: m.engine) { m.search() }
+                HStack { Button("Search", action: m.search); Button("Back") { m.web.goBack() } }
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12).fill(.quaternary)
+                    if let c = m.cover { Image(nsImage: c).resizable().scaledToFill().frame(width: 240, height: 240).clipShape(RoundedRectangle(cornerRadius: 12)) }
+                    else { Text("Drop cover here").foregroundStyle(.secondary) }
+                    RoundedRectangle(cornerRadius: 12).stroke(over ? Color.pink : .clear, lineWidth: 3)
+                }
+                .frame(width: 240, height: 240)
+                .contentShape(Rectangle())
+                .onDrop(of: [.image, .url, .fileURL, .html, .data], isTargeted: $over) { m.drop($0) }
+                Text(m.status).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .textFieldStyle(.roundedBorder).padding().frame(width: 272)
+            Web(v: m.web).frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(minWidth: 1000, minHeight: 700)
+    }
+}
+
+struct SpikeApp: App {
+    init() { setbuf(stdout, nil) }
+    var body: some Scene { WindowGroup("Cover test") { Main() } }
+}
+if ProcessInfo.processInfo.environment["TITLES"] != nil {
+    Task {
+        while let l = readLine() { let g = await parse(l); print("\(l)\n    -> [\(g.song)] by [\(g.artist)]\(g.sure ? "" : "  CHECK")") }
+        print("link:", await videoTitle("https://www.youtube.com/watch?v=CeA92xqw-QI") ?? "nil")
+        print("typing 'playboi cart':", await artists("playboi cart"))
+        exit(0)
+    }
+    RunLoop.main.run()
+}
+SpikeApp.main()

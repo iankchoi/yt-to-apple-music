@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 downloads/
 .DS_Store
+.build/
+build/
+.claude/
+skills-lock.json
